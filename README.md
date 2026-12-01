@@ -62,7 +62,7 @@ _Fill in as the project progresses: elasticity estimates, model comparisons, MMM
 ## How to Run
 
 ```bash
-git clone https://github.com/<your-username>/colgate-prep.git
+git clone https://github.com/CoderAD4/colgate-prep.git
 cd colgate-prep
 pip install pandas numpy scikit-learn statsmodels duckdb
 # place the dataset in ./data/, then:
