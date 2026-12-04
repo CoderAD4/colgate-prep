@@ -61,3 +61,18 @@ print("weeks present:", weekly_cat.WEEK_NO.nunique(), "of 102")
 
 weekly_sku_df = con.execute("SELECT * FROM weekly_sku").df()
 weekly_sku_df.to_csv("data/weekly_sku.csv", index=False)
+con.execute("""
+CREATE VIEW caus AS
+SELECT PRODUCT_ID, STORE_ID, WEEK_NO,
+       CAST(display AS VARCHAR) AS display, CAST(mailer AS VARCHAR) AS mailer
+FROM read_csv_auto('data/causal_data.csv')
+""")
+causal = con.execute(f"""
+SELECT PRODUCT_ID, WEEK_NO,
+       AVG(CASE WHEN display <> '0' THEN 1.0 ELSE 0 END) AS display_share,
+       AVG(CASE WHEN mailer  <> '0' THEN 1.0 ELSE 0 END) AS mailer_share
+FROM caus
+WHERE PRODUCT_ID IN (SELECT PRODUCT_ID FROM prod WHERE COMMODITY_DESC = '{COMMODITY}')
+GROUP BY PRODUCT_ID, WEEK_NO
+""").df()
+causal.to_csv("data/weekly_sku_causal.csv", index=False)

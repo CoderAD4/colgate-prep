@@ -7,11 +7,16 @@ import pandas as pd
 MIN_WEEKS = 60        
 MIN_PROMO_WEEKS = 5    
 MIN_PRICE_CV = 0.03    
-TOP_N = 20             
+TOP_N = 20     
+MIN_AVG_UNITS = 10        
 
 df = pd.read_csv("data/weekly_sku_base.csv")
-df = df[["PRODUCT_ID", "WEEK_NO", "units", "sales", "asp",
-         "base_price", "discount_pct", "promo_flag"]]
+causal = pd.read_csv("data/weekly_sku_causal.csv")
+df = df.merge(causal, on=["PRODUCT_ID", "WEEK_NO"], how="left")
+df[["display_share", "mailer_share"]] = df[["display_share", "mailer_share"]].fillna(0)
+df = df[["PRODUCT_ID", "WEEK_NO", "units", "sales", "asp", "base_price",
+         "discount_pct", "promo_flag", "display_share", "mailer_share"]]
+
 
 # ---------- 1. Fill missing weeks (full 1..102 grid per SKU) ----------
 all_weeks = pd.RangeIndex(1, 103, name="WEEK_NO")
@@ -30,10 +35,12 @@ stats = (panel[panel.sold == 1].groupby("PRODUCT_ID")
          .agg(weeks=("WEEK_NO", "nunique"),
               promo_weeks=("promo_flag", "sum"),
               price_cv=("asp", lambda s: s.std() / s.mean()),
-              total_sales=("sales", "sum")))
+              total_sales=("sales", "sum"),
+              avg_units=("units", "mean")))
 keep = stats[(stats.weeks >= MIN_WEEKS) &
              (stats.promo_weeks >= MIN_PROMO_WEEKS) &
-             (stats.price_cv >= MIN_PRICE_CV)]
+             (stats.price_cv >= MIN_PRICE_CV) &
+             (stats.avg_units >= MIN_AVG_UNITS)]
 keep = keep.sort_values("total_sales", ascending=False).head(TOP_N)
 print("SKUs total:", stats.shape[0], "| kept:", keep.shape[0])
 print(keep)
@@ -62,7 +69,7 @@ print(m.isna().sum()[lambda s: s > 0])
 print("rows:", len(m), "| SKUs:", m.PRODUCT_ID.nunique())
 print("promo share:", round(m.promo_flag.mean(), 3))
 print(m[["units", "asp", "base_price", "discount_pct"]].describe())
-print("duplicate (SKU, week):", m.duplicated(["PRODUCT_ID", "WEEK_NO"]).sum())  # must be 0
+print("duplicate (SKU, week):", m.duplicated(["PRODUCT_ID", "WEEK_NO"]).sum()) 
 print("corr(ln_price, promo_flag):", round(m.ln_price.corr(m.promo_flag), 3))
 
 m.to_csv("data/model_table.csv", index=False)
