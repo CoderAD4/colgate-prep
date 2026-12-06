@@ -13,6 +13,21 @@ MIN_AVG_UNITS = 10
 df = pd.read_csv("data/weekly_sku_base.csv")
 causal = pd.read_csv("data/weekly_sku_causal.csv")
 df = df.merge(causal, on=["PRODUCT_ID", "WEEK_NO"], how="left")
+BASE_Q = 0.80            
+HALF_WINDOW = 6          
+PROMO_THRESHOLD = 0.10  
+
+def rebuild_base(g):
+    g = g.sort_values("WEEK_NO").set_index("WEEK_NO")
+    full = g.reindex(range(g.index.min(), g.index.max() + 1))
+    base = full.asp.rolling(2 * HALF_WINDOW + 1, center=True, min_periods=5).quantile(BASE_Q)
+    g["base_price"] = base.reindex(g.index)
+    return g.reset_index()
+
+df = df.groupby("PRODUCT_ID", group_keys=False).apply(rebuild_base)
+df["discount_pct"] = (1 - df.asp / df.base_price).clip(lower=0)
+df["promo_flag"] = (df.discount_pct >= PROMO_THRESHOLD).astype(int)
+print("promo share after fix:", round(df.promo_flag.mean(), 3))
 df[["display_share", "mailer_share"]] = df[["display_share", "mailer_share"]].fillna(0)
 df = df[["PRODUCT_ID", "WEEK_NO", "units", "sales", "asp", "base_price",
          "discount_pct", "promo_flag", "display_share", "mailer_share"]]
