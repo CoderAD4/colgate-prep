@@ -115,6 +115,19 @@ def main():
     print("\nBy discount depth:")
     print(pd.DataFrame(rows).to_string(index=False))
 
+    # ---------- 7. Cost-ratio sensitivity and break-even ----------
+    print("\nCOGS sensitivity")
+    for c in [0.40, 0.50, 0.60, 0.65, 0.70, 0.80]:
+        cost_c = c * promo.base_price.values[None, :]
+        tot = (units * (promo.asp.values[None, :] - cost_c)
+            - base_units * (promo.base_price.values[None, :] - cost_c)).sum(axis=1)
+        print(f"COGS {c:.0%}: total incr. profit {ci(tot)} | P(profitable) {float((tot > 0).mean()):.2f}")
+
+    # Profit is linear in c, so the break-even cost ratio has a closed form per draw:
+    A = (units * promo.asp.values[None, :] - base_units * promo.base_price.values[None, :]).sum(axis=1)
+    B = (promo.base_price.values[None, :] * (units - base_units)).sum(axis=1)
+    be = A / B
+    print("break-even COGS ratio (promotions profitable below this):", ci(be * 100), "%")
     # ---------- Notes (fill in) ----------
     # Median uplift ... [..] (empirical from Day 8: 150%)
     # Overall promo profitability under 65% COGS: ...; breakeven COGS ratio: ...

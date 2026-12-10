@@ -32,11 +32,15 @@ def group_ds(idata, group="posterior"):
 
 def convergence_report(idata, label):
     post = group_ds(idata)
-    rhat = float(az.rhat(post).to_array().max())
-    ess = float(az.ess(post).to_array().min())
+    rhat = float(az.rhat(post).to_dataarray().max())
+    ess = float(az.ess(post).to_dataarray().min())
     div = int(group_ds(idata, "sample_stats")["diverging"].sum())
     print(f"[{label}] max R-hat: {rhat:.3f} (want < 1.01) | min bulk ESS: {ess:.0f} (want > 400)"
           f" | divergences: {div} (want 0)")
+    rh, es = az.rhat(post), az.ess(post)
+    worst_r = sorted(((v, float(rh[v].max())) for v in rh.data_vars), key=lambda t: -t[1])[:3]
+    worst_e = sorted(((v, float(es[v].min())) for v in es.data_vars), key=lambda t: t[1])[:3]
+    print("worst R-hat:", worst_r, "| worst ESS:", worst_e)
 
 
 def coef_table(idata, names):
