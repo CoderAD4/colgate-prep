@@ -1,5 +1,34 @@
+# Data and results (local only: size and dunnhumby licence)
 data/
 *.csv
+output/
+*.npz
+*.nc
+
+# dbt
+colgate.duckdb
+*.duckdb
+target/
+logs/
+dbt_packages/
+
+# Python
 __pycache__/
+*.pyc
 .ipynb_checkpoints/
+.pytest_cache/
 .venv/
+venv/
+
+# Airflow (local runs)
+airflow.db
+airflow.cfg
+*.pid
+
+# Secrets and editor/OS files
+.env
+*.key
+.vscode/
+.DS_Store
+Thumbs.db
+.user.yml

@@ -1,0 +1,18 @@
+﻿version: 2
+
+models:
+  - name: stg_weekly_sku
+    columns:
+      - name: product_id
+        data_tests: [not_null]
+      - name: week_no
+        data_tests: [not_null]
+      - name: units
+        data_tests: [not_null]
+      - name: asp
+        data_tests: [not_null]
+
+  - name: stg_products
+    columns:
+      - name: product_id
+        data_tests: [not_null, unique]

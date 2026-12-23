@@ -1,0 +1,17 @@
+name: colgate_dbt
+version: "1.0"
+profile: colgate_dbt
+
+model-paths: ["models"]
+test-paths: ["tests"]
+
+vars:
+  # Folder holding weekly_sku.csv (Day 2) and product.csv, relative to where dbt is run (this folder).
+  data_dir: "../../../data"
+
+models:
+  colgate_dbt:
+    staging:
+      +materialized: view      # light cleaning, no storage
+    marts:
+      +materialized: table     # the tables people actually query

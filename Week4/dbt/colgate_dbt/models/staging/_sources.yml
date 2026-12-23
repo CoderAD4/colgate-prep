@@ -1,0 +1,12 @@
+version: 2
+
+sources:
+  - name: raw
+    description: Raw CSV files read in place by DuckDB (no loading step).
+    meta:
+      external_location: "read_csv_auto('{{ var('data_dir') }}/{name}.csv')"
+    tables:
+      - name: weekly_sku
+        description: Weekly units, sales and discounts per SKU for one commodity (written by Day 2).
+      - name: product
+        description: dunnhumby product table.

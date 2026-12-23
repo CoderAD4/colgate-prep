@@ -1,0 +1,7 @@
+colgate_dbt:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: colgate.duckdb     # a local DuckDB file, created on first run
+      threads: 4
