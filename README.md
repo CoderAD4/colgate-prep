@@ -27,7 +27,7 @@ Getting Started notebook in Colab.
 | 1 | Nov 28 – Dec 6 | SQL, pandas, log-log elasticity, Ridge/Lasso | Complete |
 | 2 | Dec 7 – 13 | Bayesian regression (Bambi), pricing and promo analytics | Complete |
 | 3 | Dec 14 – 20 | Marketing mix modeling (adstock, saturation, Bayesian MMM in PyMC, Meridian, budget optimizer) | Complete |
-| 4 | Dec 21 – 27 | GCP, Docker, Cloud Run, Airflow, dbt | Planned |
+| 4 | Dec 21 – 27 | GCP, Docker, Cloud Run, Airflow, dbt | Complete |
 | 5 | Dec 28 – Jan 3 | Budget optimization, integration, write-up | Planned |
 
 ## Repository Structure
@@ -57,6 +57,12 @@ colgate-prep/
 │   ├── Day14_notes.md    # Google Meridian walkthrough and comparison with the hand-built model
 │   ├── Day15.py          # what-if simulator and budget optimizer (differential evolution) with uncertainty
 │   └── day12_*.png, day15_optimisation.png
+├── Week4/
+│   ├── docker/           # elasticity model as a container job (Dockerfile, elasticity_job.py, requirements.txt)
+│   ├── api/              # FastAPI what-if service in a container (app.py, tests, model/elasticity_results.json)
+│   ├── airflow/dags/     # elasticity_pipeline.py: check inputs, fit, validate, publish
+│   ├── dbt/colgate_dbt/  # dbt-duckdb project: staging views, SKU-week price mart, 15 tests
+│   └── gcp_architecture_note.md   # how the pipeline maps onto Google Cloud
 └── ...
 ```
 
@@ -79,6 +85,11 @@ colgate-prep/
 | Dec 15 | 13 | Bayesian MMM in PyMC with priors and lift-test calibration | Marginal ROI tight for all channels; calibration narrows Social's ROI interval from [0.31, 0.74] to [0.50, 0.77] |
 | Dec 16 | 14 | Ran Google Meridian's Getting Started notebook in Colab; wrote comparison notes | Meridian uses geo-level data and ROI priors with an automated health check; same adstock and saturation logic as the hand-built model |
 | Dec 17 | 15 | What-if simulator and budget optimizer (differential evolution, +/-30% channel limits) with posterior uncertainty | Moving budget to TV from Social gives about +1% sales at the same budget (P = 0.96); regret vs true optimum is tiny |
+| Dec 19 | 16 | Packaged the elasticity model as a Docker image (data mounted at run time, JSON output, non-zero exit on bad input) | Container reproduces the local estimate exactly (-2.517 regular, -2.188 promoted) |
+| Dec 20 | 17 | Served the model as a FastAPI service in a container (health, elasticity and what-if endpoints) | A 10% price cut predicts about +30% volume and +17% revenue; training and serving are separate artifacts |
+| Dec 21 | 18 | Airflow DAG (check inputs, fit model, validate, publish) with retries, fail-fast validation and a drift guard | The pipeline refuses to publish a model whose elasticity drifts more than 1.0 from the live one |
+| Dec 22 | 19 | dbt project (dbt-duckdb): staging views, SKU-week price mart with base price and promo flag in SQL, generic and singular tests | The base-price logic from Python now runs as tested SQL on all 1,696 SKUs (32,692 SKU-weeks) |
+| Dec 23 | 20 | GCP concepts (projects, IAM, storage and compute, Cloud Run vs GKE, Cloud Build, Vertex AI, MLOps) and an architecture note | The pipeline maps cleanly: dbt for SQL, Composer for scheduling, a Cloud Run job for fitting, a Cloud Run service for the API |
 
 ## Key Findings
 
@@ -114,6 +125,12 @@ Model: `ln(units) = a_SKU + b*ln(price) + c*promo + d*display + e*mailer + seaso
 - Calibrating with an experiment narrowed the ROI interval of the weakest channel (Social) and left the other channels unchanged.
 - The optimizer's recommendation was close to the true optimum (+0.86% achieved vs +0.91% possible), even though the model overstated absolute channel contributions.
 
+**Pipeline and deployment**
+- The Docker job reproduces the local elasticity estimates exactly and exits non-zero on bad input, which is what lets an orchestrator detect failures.
+- The Airflow DAG validates results (plausible range, CI below zero, R-squared, drift against the live model) before publishing, so a bad model never reaches the API.
+- dbt tests act as gatekeepers on the data: duplicates, nulls, missing products and an implausible promo share stop the build.
+- Training and serving are decoupled: the job writes a small results file, and the API only loads it.
+
 **Limitations**
 - The competitor index averages 1,696 SKUs across 37 manufacturers, which dilutes cross-price effects.
 - Display and mailer coverage in the source data is incomplete (missing records treated as zero).
@@ -122,6 +139,7 @@ Model: `ln(units) = a_SKU + b*ln(price) + c*promo + d*display + e*mailer + seaso
 - Bayesian intervals assume independent errors and are narrower than the clustered OLS intervals; the clustered OLS and Poisson intervals are treated as primary.
 - The normal likelihood on log units underestimates very-low-sales weeks (posterior predictive check on minimum and skewness); a negative binomial model would address this.
 - The MMM section runs on simulated data, so it demonstrates the method and its identifiability limits, not business conclusions; the fitted model overstates absolute channel contributions (e.g. TV ROI 1.64 vs 1.27 true).
+- The containers, DAG and dbt project were run locally (Docker Desktop, Airflow in a container, DuckDB). The Google Cloud mapping in `Week4/gcp_architecture_note.md` is a design and was not deployed; the dbt base-price window quantile would need rewriting for BigQuery.
 
 ## How to Run
 
@@ -148,9 +166,23 @@ python Week3/Day12.py
 python Week3/Day13.py
 python Week3/Day15.py
 # Day 14 is the Google Meridian Getting Started notebook, run in Colab (see Week3/Day14_notes.md)
+
+# Week 4 (needs Docker Desktop; the job reads data/model_table_v2.csv from Day 8):
+mkdir -p output
+docker build -t elasticity-job:0.1 Week4/docker
+docker run --rm -v "$PWD/data:/data:ro" -v "$PWD/output:/output" elasticity-job:0.1
+# copy output/elasticity_results.json to Week4/api/model/, then:
+docker build -t elasticity-api:0.1 Week4/api
+docker run --rm -p 8080:8080 elasticity-api:0.1        # interactive docs at http://localhost:8080/docs
+# dbt (needs data/weekly_sku.csv from Day 2 and data/product.csv):
+pip install dbt-duckdb && cd Week4/dbt/colgate_dbt && dbt build --profiles-dir .
+# Airflow DAG: mount the project and the dags folder into the official image in standalone mode:
+docker run -it --rm -p 8080:8080 -v "$PWD:/opt/airflow/project" -v "$PWD/Week4/airflow/dags:/opt/airflow/dags" \
+  -e AIRFLOW__CORE__LOAD_EXAMPLES=false -e _PIP_ADDITIONAL_REQUIREMENTS="statsmodels" apache/airflow:3.3.1 standalone
 ```
 
 ## Tools
 
 Python (pandas, statsmodels, scikit-learn), SQL (DuckDB/SQLite), Bambi/PyMC, Google Meridian,
-SciPy (differential evolution), Docker, Cloud Run, Airflow, dbt.
+SciPy (differential evolution), FastAPI, Docker, Airflow, dbt (dbt-duckdb). Google Cloud (Cloud Run, Composer,
+Cloud Build, Vertex AI) is covered as an architecture design, not a deployment.
