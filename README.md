@@ -28,7 +28,7 @@ Getting Started notebook in Colab.
 | 2 | Dec 7 – 13 | Bayesian regression (Bambi), pricing and promo analytics | Complete |
 | 3 | Dec 14 – 20 | Marketing mix modeling (adstock, saturation, Bayesian MMM in PyMC, Meridian, budget optimizer) | Complete |
 | 4 | Dec 21 – 27 | GCP, Docker, Cloud Run, Airflow, dbt | Complete |
-| 5 | Dec 28 – Jan 3 | Budget optimization, integration, write-up | Planned |
+| 5 | Dec 28 – Jan 3 | Budget optimization (done in Week5/Day21.py), integration, write-up | In progress |
 
 ## Repository Structure
 
@@ -63,6 +63,8 @@ colgate-prep/
 │   ├── airflow/dags/     # elasticity_pipeline.py: check inputs, fit, validate, publish
 │   ├── dbt/colgate_dbt/  # dbt-duckdb project: staging views, SKU-week price mart, 15 tests
 │   └── gcp_architecture_note.md   # how the pipeline maps onto Google Cloud
+├── Week5/
+│   └── Day21.py          # mixed-integer LP: channel on/off and spend under a budget; 13-week promotion calendar
 └── ...
 ```
 
@@ -90,6 +92,7 @@ colgate-prep/
 | Dec 21 | 18 | Airflow DAG (check inputs, fit model, validate, publish) with retries, fail-fast validation and a drift guard | The pipeline refuses to publish a model whose elasticity drifts more than 1.0 from the live one |
 | Dec 22 | 19 | dbt project (dbt-duckdb): staging views, SKU-week price mart with base price and promo flag in SQL, generic and singular tests | The base-price logic from Python now runs as tested SQL on all 1,696 SKUs (32,692 SKU-weeks) |
 | Dec 23 | 20 | GCP concepts (projects, IAM, storage and compute, Cloud Run vs GKE, Cloud Build, Vertex AI, MLOps) and an architecture note | The pipeline maps cleanly: dbt for SQL, Composer for scheduling, a Cloud Run job for fitting, a Cloud Run service for the API |
+| Dec 24 | 21 | Mixed-integer LP (scipy milp): channel on/off and spend under a budget using piecewise-linear response curves, and a 13-week promotion calendar with no-back-to-back and trade-spend rules | The best channel set changes with the budget (TV only at $12k, TV and Digital from $20k to $40k, all three at $55k); the trade-spend cap pushes promotions to shallow discounts |
 
 ## Key Findings
 
@@ -125,6 +128,11 @@ Model: `ln(units) = a_SKU + b*ln(price) + c*promo + d*display + e*mailer + seaso
 - Calibrating with an experiment narrowed the ROI interval of the weakest channel (Social) and left the other channels unchanged.
 - The optimizer's recommendation was close to the true optimum (+0.86% achieved vs +0.91% possible), even though the model overstated absolute channel contributions.
 
+**Mixed-integer optimization**
+- Channel selection and spend under a budget (each active channel spends 0.5x to 2x its current level and has a fixed running cost): the active set depends on the budget, from TV alone at $12k to all three channels at $55k; at $40k the plan is TV 25.0 and Digital 12.5 with Social switched off.
+- Replacing the S-shaped response curves with concave piecewise-linear envelopes kept the plan within 0.1 of the exact-curve sales.
+- Promotion calendar (13 weeks, at most 4 promotions, never back to back, discount-cost cap): weeks 5, 7, 9 and 11 at 10% off, using 566 of the 600 cap; the rules cost about 35 of an unconstrained 644, and the cap is what pushes the depths to the shallowest option.
+
 **Pipeline and deployment**
 - The Docker job reproduces the local elasticity estimates exactly and exits non-zero on bad input, which is what lets an orchestrator detect failures.
 - The Airflow DAG validates results (plausible range, CI below zero, R-squared, drift against the live model) before publishing, so a bad model never reaches the API.
@@ -139,6 +147,7 @@ Model: `ln(units) = a_SKU + b*ln(price) + c*promo + d*display + e*mailer + seaso
 - Bayesian intervals assume independent errors and are narrower than the clustered OLS intervals; the clustered OLS and Poisson intervals are treated as primary.
 - The normal likelihood on log units underestimates very-low-sales weeks (posterior predictive check on minimum and skewness); a negative binomial model would address this.
 - The MMM section runs on simulated data, so it demonstrates the method and its identifiability limits, not business conclusions; the fitted model overstates absolute channel contributions (e.g. TV ROI 1.64 vs 1.27 true).
+- The MILP inputs (fixed channel costs, the 0.5x to 2x spend rule, and all demand, cost and holiday-response numbers in the promotion calendar) are assumptions chosen to show how constraints change decisions; the plans illustrate the method and are not recommendations.
 - The containers, DAG and dbt project were run locally (Docker Desktop, Airflow in a container, DuckDB). The Google Cloud mapping in `Week4/gcp_architecture_note.md` is a design and was not deployed; the dbt base-price window quantile would need rewriting for BigQuery.
 
 ## How to Run
@@ -179,10 +188,13 @@ pip install dbt-duckdb && cd Week4/dbt/colgate_dbt && dbt build --profiles-dir .
 # Airflow DAG: mount the project and the dags folder into the official image in standalone mode:
 docker run -it --rm -p 8080:8080 -v "$PWD:/opt/airflow/project" -v "$PWD/Week4/airflow/dags:/opt/airflow/dags" \
   -e AIRFLOW__CORE__LOAD_EXAMPLES=false -e _PIP_ADDITIONAL_REQUIREMENTS="statsmodels" apache/airflow:3.3.1 standalone
+
+# Week 5 (needs data/day13_posterior.npz, which Week3/Day15.py caches, and Week3/Day12.py):
+python Week5/Day21.py
 ```
 
 ## Tools
 
 Python (pandas, statsmodels, scikit-learn), SQL (DuckDB/SQLite), Bambi/PyMC, Google Meridian,
-SciPy (differential evolution), FastAPI, Docker, Airflow, dbt (dbt-duckdb). Google Cloud (Cloud Run, Composer,
+SciPy (differential evolution, MILP), FastAPI, Docker, Airflow, dbt (dbt-duckdb). Google Cloud (Cloud Run, Composer,
 Cloud Build, Vertex AI) is covered as an architecture design, not a deployment.
